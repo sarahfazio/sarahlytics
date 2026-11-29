@@ -3,35 +3,35 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+const LINKS = [
+  { href: "/", label: "About Me", emoji: "💻", active: (p: string) => p === "/" },
+  {
+    href: "/sports-analytics",
+    label: "Sports Analytics",
+    emoji: "🏀",
+    active: (p: string) => p.startsWith("/sports-analytics"),
+  },
+];
+
 export function Nav() {
   const pathname = usePathname();
 
   return (
-    <nav className="mb-8 border-b border-gray-200 dark:border-gray-700">
-      <div className="flex gap-8">
+    <nav className="flex gap-7">
+      {LINKS.map((l) => (
         <Link
-          href="/"
-          className={`pb-4 px-1 font-medium transition-colors ${
-            pathname === "/"
-              ? "border-b-2 border-black dark:border-white text-black dark:text-white"
-              : "text-gray-600 dark:text-gray-400 hover:text-black dark:hover:text-white"
+          key={l.href}
+          href={l.href}
+          className={`pb-3.5 px-0.5 font-medium transition-colors flex items-center border-b-2 ${
+            l.active(pathname)
+              ? "border-black dark:border-white text-black dark:text-white"
+              : "border-transparent text-gray-600 dark:text-gray-400 hover:text-black dark:hover:text-white"
           }`}
         >
-          <span className="mr-2">About Me</span>
-          <span className="inline-block hover:scale-110 transition-transform">💻</span>
+          <span className="mr-2">{l.label}</span>
+          <span className="inline-block hover:scale-110 transition-transform">{l.emoji}</span>
         </Link>
-        <Link
-          href="/blog"
-          className={`pb-4 font-medium transition-colors flex items-center ${
-            pathname === "/blog"
-              ? "border-b-2 border-black dark:border-white text-black dark:text-white"
-              : "text-gray-600 dark:text-gray-400 hover:text-black dark:hover:text-white"
-          }`}
-        >
-          <span className="mr-2">Sports Analytics</span>
-          <span className="inline-block hover:scale-110 transition-transform">🏀</span>
-        </Link>
-      </div>
+      ))}
     </nav>
   );
 }

@@ -1,8 +1,7 @@
 .switch {
   all: unset;
-  position: absolute;
-  right: 20px;
-  top: 70px;
+  /* Sits in the header row next to the nav (was pinned to the page corner) */
+  position: relative;
   display: inline-block;
   color: currentColor;
   border-radius: 50%;
