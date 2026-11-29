@@ -107,4 +107,13 @@ jobs:
             exit 0
           fi
           git commit -m "Daily r/nba sentiment update ($(date -u +%Y-%m-%d))"
-          git push
+          # main may have moved while this ran (a merged PR, say): put this
+          # commit on top of the latest main before pushing. Only this job
+          # touches the data files, so the rebase doesn't conflict. Retry in
+          # case another push lands in between.
+          for attempt in 1 2 3; do
+            git pull --rebase --quiet origin main && git push && exit 0
+            echo "Push attempt $attempt failed; retrying in 10s"
+            sleep 10
+          done
+          exit 1
