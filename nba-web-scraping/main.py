@@ -91,13 +91,23 @@ STATS = [
 REFRESH_DARKO = True
 
 # DATA FILE
-# Path to a posts .jsonl downloaded from Arctic Shift's download tool
-# (https://arctic-shift.photon-reddit.com/download-tool). When set, posts are
-# read from this file instead of the API — no requests, no throttling.
-# Players are matched locally; TIME_FILTER "all" uses the whole file.
-# SUBREDDITS and FETCH_COMMENTS are ignored in this mode.
-# Set to None to fetch from the API instead.
-DATA_FILE = "r_nba_posts.jsonl"
+# Where the r/nba posts come from: a folder of monthly .jsonl files kept by
+# posts_store.py (data/posts/), or a single .jsonl from Arctic Shift's download
+# tool (https://arctic-shift.photon-reddit.com/download-tool). Players are
+# matched locally; TIME_FILTER "all" uses everything. SUBREDDITS and
+# FETCH_COMMENTS are ignored in this mode. Set to None to search the API per
+# player instead.
+DATA_FILE = "data/posts"
+
+# DAILY UPDATE (DATA_FILE folder only)
+# Before analysing, fetch every r/nba post since the newest one stored, and
+# re-fetch the last REFRESH_DAYS days to pick up new upvote counts. Arctic
+# Shift re-reads each post once, ~36 hours after it's posted, so upvotes only
+# change that long — the extra days are a safety margin. If the folder is
+# empty, everything since DATA_START is downloaded (~20 minutes).
+UPDATE_POSTS = True
+REFRESH_DAYS = 14
+DATA_START = "2026-08-30"
 
 # ATTRIBUTION (data-file mode only)
 # "primary": a post counts for a player only if it's genuinely ABOUT them —
@@ -201,13 +211,21 @@ def describe_method() -> str:
         method += " On-court comparison: " + "; ".join(f"{x['label']} from {x['source']}" for x in STATS) + "."
         method += (f" Sentiment and {first.get('label', 'the stat')} are both shown in standard deviations above the "
                    f"average of the players with {MIN_POSTS}+ posts, so 0 means an average player on both. "
-                   f"Gap = {first.get('label', 'stat')} σ minus sentiment σ: above 0, a player plays better than he's "
-                   "talked about; below 0, he's talked about better than he plays.")
+                   f"Buzz (each post's score × its weight, summed) measures how much and how warmly a player is "
+                   "talked about. It's very lopsided — a few stars are far ahead — so for Gap it's ranked and the "
+                   "rank spread onto the same bell-curve σ scale. "
+                   f"Gap = {first.get('label', 'stat')} σ minus Buzz σ: above 0, a player plays better than he's "
+                   "talked about; below 0, he's talked about more than his play earns.")
     return method
 
 
 if __name__ == "__main__":
-    # 1. Collect posts (from the downloaded file, or the API)
+    # 0. Fetch new posts (and fresh upvote counts) into the posts folder
+    if DATA_FILE and UPDATE_POSTS and not DATA_FILE.endswith(".jsonl"):
+        from posts_store import update as update_posts
+        update_posts(DATA_FILE, REFRESH_DAYS, start=DATA_START)
+
+    # 1. Collect posts (from the posts folder or downloaded file, or the API)
     if DATA_FILE:
         roster = load_roster(ROSTER_FILE) if ROSTER_FILE else []
         targets, aliases = list(PLAYERS), dict(PLAYER_ALIASES)
@@ -279,7 +297,7 @@ if __name__ == "__main__":
     # Record where the data came from / any date ranges the API couldn't return
     with open(os.path.join(run_dir, "gaps.txt"), "w") as f:
         if DATA_FILE:
-            f.write(f"Loaded from {DATA_FILE} (Arctic Shift download tool), "
+            f.write(f"Loaded from {DATA_FILE} (Arctic Shift), "
                     f"posts dated {df['created_at'].min():%Y-%m-%d} to {df['created_at'].max():%Y-%m-%d} UTC.\n"
                     "Gaps can't be detected in this mode; check posts per day if in doubt.\n")
         else:
