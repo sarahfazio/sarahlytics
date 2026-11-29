@@ -90,8 +90,10 @@ export type Row = {
   statLast: number | null;
   statGames: number;
   statZ: number | null;
-  // Ranks among players with enough posts (1 = best); gap = buzzRank − statRank
+  // Ranks among players with enough posts (1 = best), and Buzz rank in σ;
+  // gap = statZ − buzzZ
   buzzRank: number | null;
   statRank: number | null;
+  buzzZ: number | null;
   gap: number | null;
 };
