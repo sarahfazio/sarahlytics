@@ -37,6 +37,7 @@ Per-player cache (resume):
 """
 
 import collections
+import glob
 import json
 import os
 import re
@@ -354,6 +355,38 @@ def _prep(text: str) -> str:
     return _fold(text).replace(".", "")
 
 
+# Player last names that are ordinary English words ("Green", "Love"), saved
+# from the Mac's /usr/share/dict/words. Linux (where the daily job runs) has a
+# different word list or none, which would change who gets credited for posts,
+# so this file is used when it exists. Rebuild it after changing the roster:
+#   python -c "import scraper; scraper.save_surname_words('players_2026-27.txt')"
+SURNAME_WORDS_FILE = "surname_words.txt"
+DICT_FILE = "/usr/share/dict/words"
+
+
+def _english_words() -> set[str]:
+    if os.path.exists(SURNAME_WORDS_FILE):
+        with open(SURNAME_WORDS_FILE, encoding="utf-8") as f:
+            return {w.strip() for w in f if w.strip()}
+    try:
+        with open(DICT_FILE) as wf:
+            return {w.strip().lower() for w in wf}
+    except OSError:
+        return set()
+
+
+def save_surname_words(roster_file: str, extra: list[str] = ()) -> int:
+    """Write SURNAME_WORDS_FILE from DICT_FILE (run on a Mac)."""
+    with open(DICT_FILE) as wf:
+        english = {w.strip().lower() for w in wf}
+    names = load_roster(roster_file) + list(extra)
+    lasts = {_name_key(n).split()[-1] for n in names if len(_name_key(n).split()) >= 2}
+    words = sorted(l for l in lasts if l in english)
+    with open(SURNAME_WORDS_FILE, "w", encoding="utf-8") as f:
+        f.write("\n".join(words) + "\n")
+    return len(words)
+
+
 def auto_aliases(roster: list[str]) -> dict[str, list[str]]:
     """
     Last-name nicknames for every roster player whose last name is unique in
@@ -362,11 +395,7 @@ def auto_aliases(roster: list[str]) -> dict[str, list[str]]:
     Used when analysing every player, so titles like "Wembanyama blocks..."
     are credited without the full name.
     """
-    try:
-        with open("/usr/share/dict/words") as wf:
-            english = {w.strip().lower() for w in wf}
-    except OSError:
-        english = set()
+    english = _english_words()
     keys = {n: _name_key(n) for n in roster}
     counts = collections.Counter(k.split()[-1] for k in keys.values() if len(k.split()) >= 2)
     out = {}
@@ -379,6 +408,14 @@ def auto_aliases(roster: list[str]) -> dict[str, list[str]]:
             words = [w for w in n.split() if not re.fullmatch(r"(Jr\.?|Sr\.?|II|III|IV)", w)]
             out[n] = [words[-1]]
     return out
+
+
+def _lines(path: str):
+    """Lines of a download-tool file, or of every monthly file in a folder (posts_store.py)."""
+    paths = sorted(glob.glob(os.path.join(path, "*.jsonl"))) if os.path.isdir(path) else [path]
+    for one in paths:
+        with open(one, encoding="utf-8") as f:
+            yield from f
 
 
 def load_players_from_file(
@@ -429,11 +466,7 @@ def load_players_from_file(
         by_key = {_name_key(n): n for n in (roster or [])}
         by_key.update({_name_key(p): p for p in players})
         everyone = list(by_key.values())
-        try:
-            with open("/usr/share/dict/words") as wf:
-                english = {w.strip().lower() for w in wf}
-        except OSError:
-            english = set()
+        english = _english_words()
         last_counts = collections.Counter(_name_key(n).split()[-1] for n in everyone)
 
         # Per person: case-insensitive full-name pattern + case-sensitive extras
@@ -466,60 +499,59 @@ def load_players_from_file(
     total = removed = too_old = bad = threads = not_primary = 0
 
     print(f"Loading posts from {path} (time_filter={time_filter}, attribution={attribution})...")
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            try:
-                post = json.loads(line)
-            except ValueError:
-                bad += 1
-                continue
-            total += 1
-            if EXCLUDE_REMOVED and _is_removed(post):
-                removed += 1
-                continue
-            if start is not None and int(post.get("created_utc", 0)) < start:
-                too_old += 1
-                continue
-            if exclude_game_threads and (post.get("link_flair_text") or "") in GAME_THREAD_FLAIRS:
-                threads += 1
-                continue
+    for line in _lines(path):
+        try:
+            post = json.loads(line)
+        except ValueError:
+            bad += 1
+            continue
+        total += 1
+        if EXCLUDE_REMOVED and _is_removed(post):
+            removed += 1
+            continue
+        if start is not None and int(post.get("created_utc", 0)) < start:
+            too_old += 1
+            continue
+        if exclude_game_threads and (post.get("link_flair_text") or "") in GAME_THREAD_FLAIRS:
+            threads += 1
+            continue
 
-            title = post.get("title", "") or ""
-            body = post.get("selftext", "") or ""
-            full_text = f"{title} {body}".strip()
+        title = post.get("title", "") or ""
+        body = post.get("selftext", "") or ""
+        full_text = f"{title} {body}".strip()
 
-            if attribution == "any":
-                folded = _fold(full_text)
-                for player, match in matchers.items():
-                    if match(folded):
-                        rec = _to_record(post, player, post.get("subreddit", "nba"))
-                        rec["full_text"] = full_text
-                        per_player[player].append(rec)
+        if attribution == "any":
+            folded = _fold(full_text)
+            for player, match in matchers.items():
+                if match(folded):
+                    rec = _to_record(post, player, post.get("subreddit", "nba"))
+                    rec["full_text"] = full_text
+                    per_player[player].append(rec)
+            continue
+
+        # primary: who is the first player named in the title?
+        raw_t, low_t = _fold_keep(title).replace(".", ""), _prep(title)
+        first, first_pos, named_target = None, len(raw_t) + 1, False
+        for name in name_pats:
+            pos = first_hit(name, raw_t, low_t)
+            if pos is None:
                 continue
+            if name in per_player:
+                named_target = True
+            if pos < first_pos:
+                first, first_pos = name, pos
+        if first not in per_player:
+            if named_target:
+                not_primary += 1
+            continue
 
-            # primary: who is the first player named in the title?
-            raw_t, low_t = _fold_keep(title).replace(".", ""), _prep(title)
-            first, first_pos, named_target = None, len(raw_t) + 1, False
-            for name in name_pats:
-                pos = first_hit(name, raw_t, low_t)
-                if pos is None:
-                    continue
-                if name in per_player:
-                    named_target = True
-                if pos < first_pos:
-                    first, first_pos = name, pos
-            if first not in per_player:
-                if named_target:
-                    not_primary += 1
-                continue
-
-            sentences = [x for x in re.split(r"(?<=[.!?])\s+|\n+", body) if x.strip()]
-            mine = [x for x in sentences
-                    if first_hit(first, _fold_keep(x).replace(".", ""), _prep(x)) is not None]
-            rec = _to_record(post, first, post.get("subreddit", "nba"))
-            rec["text"] = " ".join([title] + mine).strip()
-            rec["full_text"] = full_text
-            per_player[first].append(rec)
+        sentences = [x for x in re.split(r"(?<=[.!?])\s+|\n+", body) if x.strip()]
+        mine = [x for x in sentences
+                if first_hit(first, _fold_keep(x).replace(".", ""), _prep(x)) is not None]
+        rec = _to_record(post, first, post.get("subreddit", "nba"))
+        rec["text"] = " ".join([title] + mine).strip()
+        rec["full_text"] = full_text
+        per_player[first].append(rec)
 
     print(f"  {total} posts in file, skipped {removed} removed/deleted"
           + (f", {threads} game threads" if threads else "")

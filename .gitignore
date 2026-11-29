@@ -44,6 +44,10 @@ next-env.d.ts
 /nba-web-scraping/mockups/
 # source data: raw Reddit downloads from Arctic Shift (large; re-downloadable)
 /nba-web-scraping/r_nba_*.jsonl
+# full post archive: kept in the Actions cache, not the public repo
+/nba-web-scraping/data/
+# third-party stats (DARKO etc.): re-fetched every run, not republished in bulk
+/nba-web-scraping/stats/
 /nba-web-scraping/*.crswap
 # generated: per-run output, live preview, Python bytecode
 /nba-web-scraping/output/

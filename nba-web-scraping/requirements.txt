@@ -3,3 +3,5 @@ vaderSentiment>=3.3.2
 pandas>=2.0.0
 matplotlib>=3.7.0
 seaborn>=0.12.0
+anthropic>=2.14.0
+brotli>=1.2.0   # older brotli breaks decoding Anthropic API responses

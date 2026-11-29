@@ -318,6 +318,7 @@ function Explorer({ data }: { data: SentimentData }) {
               {stat ? <>Both lines in standard deviations (σ) from the average player with {data.min_posts}+ posts. </> : null}
               Shaded: the range sentiment could land in by chance. Hollow dots: under {data.min_n} posts that week.
             </p>
+            {stat && <StatCredit stat={stat} />}
           </section>
         )}
       </div>
@@ -343,6 +344,7 @@ function Explorer({ data }: { data: SentimentData }) {
             how much talk players at each level actually get, on average — DPM explains only part of it, so the
             best fit is flatter than the dashed line.
           </p>
+          <StatCredit stat={stat} />
         </section>
       )}
 
@@ -375,6 +377,24 @@ function Explorer({ data }: { data: SentimentData }) {
         )}
       </details>
     </div>
+  );
+}
+
+// DARKO's terms ask for credit, a link and the games-through date
+function StatCredit({ stat }: { stat: SentimentData["stats"][number] }) {
+  const isDarko = /darko/i.test(stat.source);
+  const href = isDarko ? "https://www.darko.app" : null;
+  return (
+    <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
+      {isDarko ? stat.label.replace(/^DARKO /, "") : stat.label} from{" "}
+      {href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer"
+          className="font-medium text-gray-800 underline underline-offset-2 hover:text-black dark:text-gray-200 dark:hover:text-white">
+          {isDarko ? "DARKO (darko.app)" : stat.source}
+        </a>
+      ) : stat.source}
+      , games through {stat.as_of}. Used with credit for a noncommercial project.
+    </p>
   );
 }
 
