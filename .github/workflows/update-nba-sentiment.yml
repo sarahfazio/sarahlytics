@@ -2,8 +2,17 @@
 # refresh DARKO, rebuild public/data/nba-sentiment.json, and commit it to main
 # (which redeploys the site).
 #
-# Needs one repository secret: ANTHROPIC_API_KEY
-# (Settings → Secrets and variables → Actions → New repository secret).
+# Authenticates to the Claude API with Workload Identity Federation: GitHub
+# issues this run a short-lived identity token, which the Anthropic SDK trades
+# for a short-lived Claude API token. No API key is stored anywhere. Set these
+# repository variables (Settings → Secrets and variables → Actions → Variables),
+# from the federation rule created in the Claude Console:
+#   ANTHROPIC_FEDERATION_RULE_ID   fdrl_...
+#   ANTHROPIC_ORGANIZATION_ID      your organization's ID
+#   ANTHROPIC_SERVICE_ACCOUNT_ID   svac_...
+#   ANTHROPIC_WORKSPACE_ID         wrkspc_... (only if the rule covers more than one workspace)
+# The rule must match this repo's main branch for "schedule" and
+# "workflow_dispatch" runs.
 #
 # The full post archive (nba-web-scraping/data/) is never committed — the repo
 # is public. It lives in the Actions cache between runs; if the cache is gone,
@@ -20,6 +29,7 @@ on:
 
 permissions:
   contents: write # to commit the refreshed data
+  id-token: write # to request GitHub's identity token for federation
 
 concurrency:
   group: update-nba-sentiment
@@ -53,10 +63,30 @@ jobs:
 
       - name: Fetch posts, score them and rebuild the site data
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/gha-jwt
           MPLBACKEND: Agg
           PYTHONUNBUFFERED: "1" # show progress live in the Actions log
-        run: python main.py
+        run: |
+          # GitHub's identity tokens last ~5 minutes and each can be exchanged
+          # only once, but this job runs much longer (fetching posts, waiting
+          # on Claude's batch). Keep a fresh token in the file the SDK reads on
+          # every exchange: fetch one now, then every 2 minutes in the background.
+          fetch_token() {
+            curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" \
+              | jq -r .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.tmp" \
+              && mv "$ANTHROPIC_IDENTITY_TOKEN_FILE.tmp" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
+          }
+          # Optional IDs: an empty variable would be read as an invalid ID, so drop it
+          [ -n "$ANTHROPIC_WORKSPACE_ID" ] || unset ANTHROPIC_WORKSPACE_ID
+          [ -n "$ANTHROPIC_SERVICE_ACCOUNT_ID" ] || unset ANTHROPIC_SERVICE_ACCOUNT_ID
+          fetch_token
+          ( while sleep 120; do fetch_token || echo "token refresh failed; retrying"; done ) &
+          python main.py
 
       - name: Save the post archive
         if: always() && hashFiles('nba-web-scraping/data/posts/*.jsonl') != ''
