@@ -4,6 +4,7 @@ import { CMS_NAME, HOME_OG_IMAGE_URL } from "@/lib/constants";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import cn from "classnames";
+import Link from "next/link";
 import { ThemeSwitcher } from "./_components/theme-switcher";
 
 import "./globals.css";
@@ -61,11 +62,22 @@ export default function RootLayout({
       <body
         className={cn(inter.className, "dark:bg-slate-900 dark:text-slate-400")}
       >
-        <ThemeSwitcher />
-        <div className="container mx-auto px-5 pt-8">
-          <h1 className="text-5xl font-bold mb-8 text-center">Sarah Fazio</h1>
-          <Nav />
-        </div>
+        <header className="container mx-auto px-5 pt-6 mb-8">
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-gray-200 dark:border-gray-700">
+            <Link
+              href="/"
+              className="text-2xl font-bold tracking-tight pb-3 text-black dark:text-white"
+            >
+              Sarah Fazio
+            </Link>
+            <div className="flex items-end gap-6">
+              <Nav />
+              <div className="pb-3">
+                <ThemeSwitcher />
+              </div>
+            </div>
+          </div>
+        </header>
         <div className="min-h-screen">{children}</div>
         <Footer />
       </body>

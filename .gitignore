@@ -38,3 +38,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# nba-web-scraping (r/nba sentiment project)
+# mockups: design previews only
+/nba-web-scraping/mockups/
+# source data: raw Reddit downloads from Arctic Shift (large; re-downloadable)
+/nba-web-scraping/r_nba_*.jsonl
+/nba-web-scraping/*.crswap
+# generated: per-run output, live preview, Python bytecode
+/nba-web-scraping/output/
+/nba-web-scraping/preview/
+__pycache__/
