@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GAP_MEANINGFUL, ordinal, places, sigma } from "./format";
+import { GAP_MEANINGFUL, ordinal, sigma } from "./format";
 import type { Row } from "./types";
 
 type Props = {
@@ -11,24 +11,6 @@ type Props = {
   selected: string | null;
   onPick: (name: string) => void;
 };
-
-// Inverse of the standard normal CDF (Acklam's approximation), to turn a rank into σ
-function probit(p: number): number {
-  const a = [-39.6968302866538, 220.946098424521, -275.928510446969, 138.357751867269, -30.6647980661472, 2.50662827745924];
-  const b = [-54.4760987982241, 161.585836858041, -155.698979859887, 66.8013118877197, -13.2806815528857];
-  const c = [-0.00778489400243029, -0.322396458041136, -2.40075827716184, -2.54973253934373, 4.37466414146497, 2.93816398269878];
-  const d = [0.00778469570904146, 0.32246712907004, 2.445134137143, 3.75440866190742];
-  const lo = 0.02425;
-  if (p < lo) {
-    const q = Math.sqrt(-2 * Math.log(p));
-    return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
-  }
-  if (p > 1 - lo) return -probit(1 - p);
-  const q = p - 0.5;
-  const r = q * q;
-  return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) /
-    (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
-}
 
 const lastName = (n: string) => {
   const parts = n.split(" ");
@@ -50,14 +32,12 @@ export function TalkVsPlay({ rows, minPosts, statLabel, selected, onPick }: Prop
 
   const short = statLabel.replace(/^DARKO /, "");
 
-  // Players with enough posts and games: DPM in σ (as elsewhere on the page),
-  // Buzz as its rank turned into σ, since raw Buzz is far too skewed for SDs
+  // Players with enough posts and games: DPM σ across, Buzz σ (from rank) up —
+  // the same two numbers Gap subtracts, so the diagonal is exactly Gap = 0
   const pts = useMemo(() => {
-    const g = rows.filter((r) => r.n >= minPosts && r.statZ != null && r.statGames >= 5 && r.buzzRank != null);
-    const n = g.length;
-    const byBuzz = [...g].sort((a, b) => b.net - a.net);
-    const yOf = new Map(byBuzz.map((r, i) => [r.name, probit((n - i - 0.5) / n)]));
-    return g.map((r) => ({ r, x: r.statZ as number, y: yOf.get(r.name) as number }));
+    return rows
+      .filter((r) => r.n >= minPosts && r.statZ != null && r.statGames >= 5 && r.buzzZ != null)
+      .map((r) => ({ r, x: r.statZ as number, y: r.buzzZ as number }));
   }, [rows, minPosts]);
 
   const small = W < 500;
@@ -206,7 +186,7 @@ export function TalkVsPlay({ rows, minPosts, statLabel, selected, onPick }: Prop
           style={{ left: Math.max(0, Math.min(W - 212, x(hp.x) + (x(hp.x) > W / 2 ? -220 : 12))), top: Math.max(0, y(hp.y) - 30) }}>
           <div className="mb-0.5 font-semibold text-black dark:text-white">{hp.r.name}</div>
           <div className="text-gray-600 dark:text-gray-300">{ordinal(hp.r.statRank!)} in {short} · {ordinal(hp.r.buzzRank!)} in Buzz</div>
-          <div className="text-gray-600 dark:text-gray-300">Gap <span className="font-semibold text-black dark:text-white">{places(hp.r.gap)}</span> · click to open</div>
+          <div className="text-gray-600 dark:text-gray-300">Gap <span className="font-semibold text-black dark:text-white">{sigma(hp.r.gap)}</span> · click to open</div>
         </div>
       )}
     </div>

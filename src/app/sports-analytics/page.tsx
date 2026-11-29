@@ -3,6 +3,7 @@ import path from "path";
 import type { Metadata } from "next";
 import Link from "next/link";
 import Container from "@/app/_components/container";
+import { meanSd, rankSigma, sigma } from "./nba-sentiment/_components/format";
 import type { SentimentData } from "./nba-sentiment/_components/types";
 
 export const metadata: Metadata = {
@@ -17,20 +18,21 @@ function nbaSummary() {
     const d: SentimentData = JSON.parse(fs.readFileSync(file, "utf-8"));
     const v = Object.keys(d.variants)[0];
     const key = d.stats[0]?.key;
-    // Same Gap as the project page: Buzz rank − DPM rank among players with
-    // enough posts; gaps from under 5 games are left out as too noisy
+    // Same Gap as the project page: DPM σ − Buzz σ (Buzz from its rank) among
+    // players with enough posts; gaps from under 5 games are left out as too noisy
     const group = d.players
       .filter((p) => p.n >= d.min_posts && key && p.stats[key]?.last != null && p.stats[key].games > 0)
       .map((p) => ({ name: p.name, buzz: p.v[v].net, dpm: p.stats[key!].last as number, games: p.stats[key!].games }));
     const rankIn = (xs: number[], x: number) => 1 + xs.filter((y) => y > x).length;
     const buzzes = group.map((p) => p.buzz);
     const dpms = group.map((p) => p.dpm);
+    const [mu, sd] = meanSd(dpms);
     const top = group
       .filter((p) => p.games >= 5)
       .map((p) => {
         const buzzRank = rankIn(buzzes, p.buzz);
         const dpmRank = rankIn(dpms, p.dpm);
-        return { name: p.name, gap: buzzRank - dpmRank, buzzRank, dpmRank };
+        return { name: p.name, gap: (p.dpm - mu) / sd - rankSigma(buzzRank, buzzes.length), buzzRank, dpmRank };
       })
       .sort((a, b) => b.gap - a.gap)
       .slice(0, 5);
@@ -82,7 +84,7 @@ export default function SportsAnalytics() {
                       <span className="h-2 flex-1 rounded-full bg-gray-100 dark:bg-gray-700">
                         <span className="block h-2 rounded-full bg-blue-600 dark:bg-blue-400" style={{ width: `${w}%` }} />
                       </span>
-                      <span className="w-12 text-right text-sm font-semibold tabular-nums">+{p.gap}</span>
+                      <span className="w-14 text-right text-sm font-semibold tabular-nums">{sigma(p.gap)}</span>
                     </li>
                   );
                 })}

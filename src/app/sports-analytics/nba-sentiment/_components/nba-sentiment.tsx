@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { GAP_MEANINGFUL, buzz, gapWord, meanSd, ordinal, places, shortDate, sigma, signed } from "./format";
+import { GAP_MEANINGFUL, buzz, gapWord, meanSd, ordinal, rankSigma, shortDate, sigma, signed } from "./format";
 import type { Row, SentimentData } from "./types";
 import { TalkVsPlay } from "./talk-vs-play";
 import { WeekChart } from "./week-chart";
@@ -88,6 +88,7 @@ function Explorer({ data }: { data: SentimentData }) {
         statZ: null as number | null,
         buzzRank: null as number | null,
         statRank: null as number | null,
+        buzzZ: null as number | null,
         gap: null as number | null,
       };
     });
@@ -97,9 +98,9 @@ function Explorer({ data }: { data: SentimentData }) {
       .map((r) => r.statLast as number);
     if (stat && group.length > 1) {
       const [mu, sd] = meanSd(group);
-      // Gap compares ranks, not SDs: Buzz is so skewed (a few stars far ahead)
-      // that SDs would just call every star overrated. Ranks are within the same
-      // group; a player outside it is placed where he'd fall in it.
+      // Gap = DPM σ − Buzz σ. Buzz is so skewed (a few stars far ahead) that its
+      // SDs would call every star overrated, so its rank is spread onto a bell
+      // curve first. A player outside the group is placed where he'd fall in it.
       const inGroup = base.filter((r) => r.n >= data.min_posts && r.statLast != null && r.statGames > 0);
       const buzzes = inGroup.map((r) => r.net);
       const rankIn = (xs: number[], x: number) => 1 + xs.filter((v) => v > x).length;
@@ -108,7 +109,8 @@ function Explorer({ data }: { data: SentimentData }) {
         r.statZ = played ? ((r.statLast as number) - mu) / sd : null;
         r.statRank = played ? rankIn(group, r.statLast as number) : null;
         r.buzzRank = rankIn(buzzes, r.net);
-        r.gap = r.statRank != null ? r.buzzRank - r.statRank : null;
+        r.buzzZ = rankSigma(r.buzzRank, buzzes.length);
+        r.gap = r.statZ != null ? r.statZ - r.buzzZ : null;
       }
     }
     return base;
@@ -243,8 +245,8 @@ function Explorer({ data }: { data: SentimentData }) {
                   <Th onClick={() => sortBy("n")} active={sortKey === "n"} dir={sortDir} className={wide}>Posts</Th>
                   {stat && <Th className={wide} onClick={() => sortBy("statLast")} active={sortKey === "statLast"} dir={sortDir} sub={stat.label.startsWith("DARKO") ? "pts/100" : "rating"}
                     title={`${stat.label}: points per 100 possessions he adds compared with an average player. Source: ${stat.source}.`}>{stat.label.replace(/^DARKO /, "")}</Th>}
-                  {stat && <Th className={wide} onClick={() => sortBy("gap")} active={sortKey === "gap"} dir={sortDir} sub="Buzz vs. DPM rank"
-                    title={`Where he ranks in ${stat.label} compared with where he ranks in Buzz, among the ${inGroupN} players with ${data.min_posts}+ posts. +60 means he's 60 places higher in ${stat.label} than in Buzz: he plays better than he's talked about. Below 0: talked about more than his play earns.`}>Gap</Th>}
+                  {stat && <Th className={wide} onClick={() => sortBy("gap")} active={sortKey === "gap"} dir={sortDir} sub="play σ − talk σ"
+                    title={`How far above average he plays (${stat.label}, in σ) minus how far above average he's talked about (Buzz rank, spread onto the same σ scale), among the ${inGroupN} players with ${data.min_posts}+ posts. Above 0: plays better than he's talked about. Below 0: talked about more than his play earns.`}>Gap</Th>}
                 </tr>
               </thead>
               <tbody>
@@ -286,7 +288,7 @@ function Explorer({ data }: { data: SentimentData }) {
           )}
           <div className="mt-3 space-y-1 text-xs text-gray-600 dark:text-gray-400 xl:w-0 xl:min-w-full">
             <p><b className="text-gray-700 dark:text-gray-300">Buzz</b>: how much and how positively a player is talked about — each post&apos;s score × {variant === "plain" ? "1" : "√upvotes"}, summed. <b className="text-gray-700 dark:text-gray-300">Sentiment</b>: the average post, pulled toward the overall average when there are few posts (hover or tap-and-hold for the raw number).</p>
-            {stat && <p className="hidden sm:block"><span className="inline-block h-2 w-3 rounded-sm bg-blue-600 align-middle dark:bg-blue-400" /> Gap above 0: ranks higher on court than in Buzz · <span className="inline-block h-2 w-3 rounded-sm bg-orange-500 align-middle dark:bg-orange-400" /> below 0: ranks higher in Buzz than on court. Faded: under 5 games.</p>}
+            {stat && <p className="hidden sm:block"><span className="inline-block h-2 w-3 rounded-sm bg-blue-600 align-middle dark:bg-blue-400" /> Gap above 0: plays better than he&apos;s talked about · <span className="inline-block h-2 w-3 rounded-sm bg-orange-500 align-middle dark:bg-orange-400" /> below 0: talked about more than his play earns. Faded: under 5 games.</p>}
           </div>
         </section>
 
@@ -433,14 +435,14 @@ function GroupTh({ span, children }: { span: number; children?: React.ReactNode 
 
 function GapCell({ gap, thin }: { gap: number | null; thin: boolean }) {
   if (gap == null) return <span className="text-gray-600 dark:text-gray-400">—</span>;
-  const w = Math.min(1, Math.abs(gap) / 100) * 50;
+  const w = Math.min(1, Math.abs(gap) / 3) * 50;
   return (
     <span className={`inline-flex items-center justify-end gap-2 ${thin ? "opacity-50" : ""}`} title={gapWord(gap) + (thin ? " · under 5 games" : "")}>
       <span className="relative h-2 w-10" aria-hidden>
         <span className="absolute inset-y-[-2px] left-1/2 w-px bg-gray-400" />
         <span className={`absolute inset-y-0 rounded-sm ${gap >= 0 ? "left-1/2 bg-blue-600 dark:bg-blue-400" : "right-1/2 bg-orange-500 dark:bg-orange-400"}`} style={{ width: `${w}%` }} />
       </span>
-      <span className="w-10 text-right tabular-nums">{places(gap)}</span>
+      <span className="w-12 text-right tabular-nums">{sigma(gap)}</span>
     </span>
   );
 }
@@ -463,7 +465,7 @@ function PlayerStrip({ row, rows, minPosts, statLabel }: { row: Row; rows: Row[]
         {tile("Sentiment", signed(row.mean), `${sigma(row.z)} · ${ordinal(sentRank)}/${pool.length}`)}
         {tile("Buzz", buzz(row.net), `${ordinal(row.buzzRank ?? buzzRank)} most`)}
         {tile("Posts", String(row.n), `${row.negPct.toFixed(0)}% negative`)}
-        {statLabel && tile("Gap", places(row.gap),
+        {statLabel && tile("Gap", sigma(row.gap),
           row.gap == null || row.buzzRank == null ? "no rating" : `${ordinal(row.statRank!)} ${statLabel.replace(/^DARKO /, "")} · ${ordinal(row.buzzRank)} Buzz`,
           row.gap == null ? "" : row.gap >= GAP_MEANINGFUL ? "!text-blue-600 dark:!text-blue-400" : row.gap <= -GAP_MEANINGFUL ? "!text-orange-700 dark:!text-orange-400" : "")}
         {statLabel && tile(statLabel.replace(/^DARKO /, ""), row.statLast == null || !row.statGames ? "—" : signed(row.statLast, 1),
