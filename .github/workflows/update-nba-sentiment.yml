@@ -24,7 +24,9 @@ name: Update r/nba sentiment
 
 on:
   schedule:
-    - cron: "0 14 * * *" # 14:00 UTC daily: 9–10am ET, after the night's games
+    # 14:23 UTC daily (9–10am ET, after the night's games). Not on the hour:
+    # GitHub delays or drops scheduled runs at :00, when load is highest.
+    - cron: "23 14 * * *"
   workflow_dispatch: # "Run workflow" button in the Actions tab
 
 permissions:
